@@ -31,11 +31,17 @@ class MainActivity : Activity() {
 
     private fun buildUi() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 22, 18, 12); setBackgroundColor(Color.rgb(8, 13, 27)) }
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
-        header.addView(TextView(this).apply { text = "AHAD AI"; textSize = 26f; setTextColor(Color.WHITE); setTypeface(null, 1) }, LinearLayout.LayoutParams(0, -2, 1f))
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, 6) }
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.ahad_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(58, 58))
+        header.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(10, 0, 0, 0)
+            addView(TextView(this@MainActivity).apply { text = "AHAD AI"; textSize = 25f; setTextColor(Color.WHITE); setTypeface(null, 1) })
+            addView(TextView(this@MainActivity).apply { text = "YOUR SMART AI COMPANION"; textSize = 9f; setTextColor(0xFF62CFFF.toInt()) })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(Button(this).apply { text = "Settings"; isAllCaps = false; setOnClickListener { showSettings() } })
         root.addView(header)
-        status = TextView(this).apply { text = "শুধু টেক্সট • অনলাইন সংযোগ সেটআপ বাকি"; textSize = 12f; setTextColor(0xFF9BA9C7.toInt()); setPadding(0, 6, 0, 12) }
+        status = TextView(this).apply { text = "স্মার্ট সহকারী • নিরাপদ টেক্সট চ্যাট"; textSize = 12f; setTextColor(0xFF9BA9C7.toInt()); setPadding(0, 6, 0, 12) }
         root.addView(status)
         val scroll = ScrollView(this)
         messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 8, 0, 8) }
@@ -69,7 +75,7 @@ class MainActivity : Activity() {
         history.put(JSONObject().put("role", "user").put("content", text))
         val endpoint = prefs.getString("endpoint", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ?: ""
         val key = prefs.getString("key", "") ?: ""
-        val model = prefs.getString("model", "gemini-3.5-flash-lite") ?: ""
+        val model = prefs.getString("model", "gemini-4-hydrogen") ?: ""
         if (endpoint.isBlank() || key.isBlank() || model.isBlank()) {
             addMessage("AHAD AI", "অনলাইন AI এখনো সংযুক্ত নয়। Settings-এ AI provider-এর API endpoint, model ও API key দিতে হবে।", false); return
         }
@@ -89,7 +95,7 @@ class MainActivity : Activity() {
     }
 
     private fun requestAnswer(endpoint: String, key: String, selectedModel: String): String {
-        val models = listOf(selectedModel, "gemini-3.5-flash-lite").distinct()
+        val models = listOf(selectedModel, "gemini-3.8-flash", "gemini-3.5-flash-lite").distinct()
         var lastError = "সার্ভারে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করো।"
         for ((index, modelName) in models.withIndex()) {
             for (attempt in 0..1) {
@@ -146,7 +152,7 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 8, 22, 0) }
         fun field(hint: String, value: String, secret: Boolean = false) = EditText(this).apply { this.hint = hint; setSingleLine(true); setText(value); if (secret) inputType = 129 }
         val endpoint = field("API endpoint (.../chat/completions)", prefs.getString("endpoint", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ?: "")
-        val model = field("Model name", prefs.getString("model", "gemini-3.5-flash-lite") ?: "")
+        val model = field("Model name", prefs.getString("model", "gemini-4-hydrogen") ?: "")
         val key = field("API key", prefs.getString("key", "") ?: "", true)
         box.addView(endpoint); box.addView(model); box.addView(key)
         AlertDialog.Builder(this).setTitle("Online AI setup").setMessage("API key ব্যক্তিগত গোপন তথ্য। নিরাপদ provider ছাড়া কারও সঙ্গে শেয়ার করবে না।").setView(box)
