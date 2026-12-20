@@ -1,0 +1,15 @@
+AHAD AI - অনুমতি তালিকা
+
+এই সংস্করণে শুধু INTERNET permission আছে, অনলাইন AI সার্ভারে সংযোগের জন্য।
+
+ইচ্ছাকৃতভাবে নেই:
+- Photos and videos / READ_MEDIA_IMAGES / READ_MEDIA_VIDEO
+- Music and audio / READ_MEDIA_AUDIO
+- Microphone / RECORD_AUDIO
+- Camera
+- Contacts, SMS, Phone, Call logs
+- Notifications, Accessibility, All files access
+- Location
+
+কোনো runtime permission Allow করতে হবে না।
+অনলাইন AI চালাতে Settings-এ provider endpoint, model এবং API key দিতে হবে।
