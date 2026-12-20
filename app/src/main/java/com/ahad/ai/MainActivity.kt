@@ -200,7 +200,8 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 702) { handleDeviceCredentialResult(requestCode, resultCode); return }\n        if (requestCode == 701 && resultCode == RESULT_OK) {
+        if (requestCode == 702) { handleDeviceCredentialResult(requestCode, resultCode); return }
+        if (requestCode == 701 && resultCode == RESULT_OK) {
             val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) { input.setText(spoken); sendMessage() }
         }
