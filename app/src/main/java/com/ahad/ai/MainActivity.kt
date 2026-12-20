@@ -67,36 +67,77 @@ class MainActivity : Activity() {
         input.setText("")
         addMessage("তুমি", text, true)
         history.put(JSONObject().put("role", "user").put("content", text))
-        val endpoint = prefs.getString("endpoint", "") ?: ""
+        val endpoint = prefs.getString("endpoint", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ?: ""
         val key = prefs.getString("key", "") ?: ""
-        val model = prefs.getString("model", "") ?: ""
+        val model = prefs.getString("model", "gemini-3.5-flash-lite") ?: ""
         if (endpoint.isBlank() || key.isBlank() || model.isBlank()) {
             addMessage("AHAD AI", "অনলাইন AI এখনো সংযুক্ত নয়। Settings-এ AI provider-এর API endpoint, model ও API key দিতে হবে।", false); return
         }
         status.text = "AI উত্তর তৈরি করছে..."
         worker.execute {
             try {
-                val combined = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt()))
-                for (i in 0 until history.length()) combined.put(history.getJSONObject(i))
-                val payload = JSONObject().put("model", model).put("messages", combined)
-                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; connectTimeout = 20000; readTimeout = 45000; doOutput = true
-                    setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("Authorization", "Bearer $key")
-                }
-                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val response = stream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                if (code !in 200..299) throw IllegalStateException("API error $code: ${response.take(300)}")
-                val answer = JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: "সার্ভার থেকে উত্তর পাওয়া যায়নি।"
+                val answer = requestAnswer(endpoint, key, model)
                 history.put(JSONObject().put("role", "assistant").put("content", answer))
                 runOnUiThread { addMessage("AHAD AI", answer, false); status.text = "অনলাইন সংযুক্ত" }
             } catch (e: Exception) {
-                runOnUiThread { addMessage("AHAD AI", "সংযোগে সমস্যা হয়েছে: ${e.message ?: "অজানা সমস্যা"}", false); status.text = "সংযোগ ব্যর্থ" }
+                runOnUiThread {
+                    addMessage("AHAD AI", e.message ?: "সার্ভারে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করো।", false)
+                    status.text = "সংযোগ ব্যর্থ"
+                }
             }
         }
+    }
+
+    private fun requestAnswer(endpoint: String, key: String, selectedModel: String): String {
+        val models = listOf(selectedModel, "gemini-3.5-flash-lite").distinct()
+        var lastError = "সার্ভারে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করো।"
+        for ((index, modelName) in models.withIndex()) {
+            for (attempt in 0..1) {
+                try {
+                    val combined = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt()))
+                    for (i in 0 until history.length()) combined.put(history.getJSONObject(i))
+                    val payload = JSONObject().put("model", modelName).put("messages", combined)
+                    val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 20000
+                        readTimeout = 60000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("Authorization", "Bearer $key")
+                    }
+                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                    conn.disconnect()
+                    if (code in 200..299) {
+                        val answer = JSONObject(response).optJSONArray("choices")?.optJSONObject(0)
+                            ?.optJSONObject("message")?.optString("content")
+                        if (!answer.isNullOrBlank()) {
+                            if (modelName != selectedModel) prefs.edit().putString("model", modelName).apply()
+                            return answer
+                        }
+                        throw IllegalStateException("AI থেকে খালি উত্তর এসেছে।")
+                    }
+                    lastError = when (code) {
+                        401, 403 -> "API Key গ্রহণ করা হয়নি। Settings-এ Key ঠিক আছে কি না দেখো।"
+                        429 -> "API ব্যবহারের সীমা শেষ বা অনুরোধ বেশি হয়েছে। কিছুক্ষণ পর চেষ্টা করো।"
+                        503 -> "Google AI সার্ভারে এখন বেশি চাপ। বিকল্প মডেলে চেষ্টা করছি..."
+                        else -> "API error $code: ${response.take(220)}"
+                    }
+                    if (code != 429 && code != 503 && code < 500) throw IllegalStateException(lastError)
+                    if (attempt == 0) Thread.sleep(1800)
+                } catch (e: Exception) {
+                    if (e is IllegalStateException && !e.message.orEmpty().startsWith("Google AI সার্ভারে")) throw e
+                    lastError = e.message ?: lastError
+                    if (attempt == 0) Thread.sleep(1800)
+                }
+            }
+            if (index < models.lastIndex) {
+                runOnUiThread { status.text = "বিকল্প Gemini মডেলে চেষ্টা করছি..." }
+            }
+        }
+        throw IllegalStateException("দুইটি Gemini মডেলেই সাময়িক সমস্যা হচ্ছে। একটু পরে আবার Send করো। ($lastError)")
     }
 
     private fun systemPrompt() = "তুমি AHAD AI, ব্যবহারকারীর বাংলা ব্যক্তিগত সহকারী। নিরাপদ কাজে ধাপে ধাপে সাহায্য করো। ফোনের কোনো কাজ বাস্তবে করতে না পারলে তা স্পষ্ট বলো; কাজ সম্পন্ন হয়েছে বলে মিথ্যা বলবে না। গ্যালারি, ছবি, ভিডিও ও অডিও ফাইল কখনো খুঁজবে, খুলবে, পড়বে, শুনবে বা বিশ্লেষণ করবে না। সংবেদনশীল/বাহ্যিক কাজের আগে ব্যবহারকারীর অনুমতি চাইবে।"
@@ -104,8 +145,8 @@ class MainActivity : Activity() {
     private fun showSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 8, 22, 0) }
         fun field(hint: String, value: String, secret: Boolean = false) = EditText(this).apply { this.hint = hint; setSingleLine(true); setText(value); if (secret) inputType = 129 }
-        val endpoint = field("API endpoint (.../chat/completions)", prefs.getString("endpoint", "") ?: "")
-        val model = field("Model name", prefs.getString("model", "") ?: "")
+        val endpoint = field("API endpoint (.../chat/completions)", prefs.getString("endpoint", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ?: "")
+        val model = field("Model name", prefs.getString("model", "gemini-3.5-flash-lite") ?: "")
         val key = field("API key", prefs.getString("key", "") ?: "", true)
         box.addView(endpoint); box.addView(model); box.addView(key)
         AlertDialog.Builder(this).setTitle("Online AI setup").setMessage("API key ব্যক্তিগত গোপন তথ্য। নিরাপদ provider ছাড়া কারও সঙ্গে শেয়ার করবে না।").setView(box)
