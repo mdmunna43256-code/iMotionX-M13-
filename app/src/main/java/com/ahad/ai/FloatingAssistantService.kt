@@ -51,6 +51,7 @@ class FloatingAssistantService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "STOP_AHAD_ASSISTANT") { stopSelf(); return START_NOT_STICKY }
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(71, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -69,9 +70,13 @@ class FloatingAssistantService : Service() {
 
     private fun buildNotification(): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "ahad_assistant") else Notification.Builder(this)
+        val stopIntent = Intent(this, FloatingAssistantService::class.java).setAction("STOP_AHAD_ASSISTANT")
+        val pending = android.app.PendingIntent.getService(this, 72, stopIntent,
+            if (Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT else android.app.PendingIntent.FLAG_UPDATE_CURRENT)
         return builder.setContentTitle("AHAD AI চালু আছে")
-            .setContentText("পাশের AI বুদবুদে চাপ দিয়ে কথা বলো • বন্ধ করতে অ্যাপ থেকে বন্ধ করো")
+            .setContentText("পাশের বুদবুদে চাপ দিয়ে কথা বলো")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "বন্ধ", pending)
             .setOngoing(true)
             .build()
     }
@@ -222,7 +227,7 @@ class FloatingAssistantService : Service() {
     }
 
     private fun speak(text: String) {
-        runOnUiThread {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ahad-floating-reply")
         }
     }
