@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ahad_accessibility_description">AHAD AI can perform basic navigation actions only when you explicitly ask and confirm. It does not read screen text or access photos, videos, audio, or files.</string>
+</resources>
