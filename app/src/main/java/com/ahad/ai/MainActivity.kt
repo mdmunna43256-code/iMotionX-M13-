@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.provider.Settings
+import android.net.Uri
 import android.view.Gravity
 import android.widget.*
 import org.json.JSONArray
@@ -55,6 +57,8 @@ class MainActivity : Activity() {
         val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         shortcuts.addView(Button(this).apply { text = "অ্যাপ খুলুন"; isAllCaps = false; setOnClickListener { showApps() } })
         shortcuts.addView(Button(this).apply { text = "ফোন সেটিংস"; isAllCaps = false; setOnClickListener { showPhoneSettings() } })
+        shortcuts.addView(Button(this).apply { text = "পাশে রাখো"; isAllCaps = false; setOnClickListener { enableFloatingAssistant() } })
+        shortcuts.addView(Button(this).apply { text = "অ্যাক্সেস"; isAllCaps = false; setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } })
         root.addView(shortcuts)
         setContentView(root)
     }
@@ -165,6 +169,21 @@ class MainActivity : Activity() {
         val apps = packageManager.queryIntentActivities(intent, 0).filter { it.activityInfo.packageName != packageName }.sortedBy { it.loadLabel(packageManager).toString().lowercase() }
         val labels = apps.map { it.loadLabel(packageManager).toString() }.toTypedArray()
         AlertDialog.Builder(this).setTitle("কোন অ্যাপ খুলবে?").setItems(labels) { _, i -> packageManager.getLaunchIntentForPackage(apps[i].activityInfo.packageName)?.let { startActivity(it) } }.setNegativeButton("বন্ধ", null).show()
+    }
+
+    private fun enableFloatingAssistant() {
+        if (!Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("AHAD AI-কে স্ক্রিনে দেখানোর অনুমতি")
+                .setMessage("অন্য অ্যাপের উপর ছোট AHAD AI আইকন দেখাতে Android-এর অনুমতি প্রয়োজন। পরের স্ক্রিনে AHAD AI নির্বাচন করে Allow করো।")
+                .setPositiveButton("অনুমতি দাও") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("বাতিল", null).show()
+            return
+        }
+        startService(Intent(this, FloatingAssistantService::class.java))
+        Toast.makeText(this, "AHAD AI এখন অন্য অ্যাপের পাশেও থাকবে", Toast.LENGTH_LONG).show()
     }
 
     private fun showPhoneSettings() {
