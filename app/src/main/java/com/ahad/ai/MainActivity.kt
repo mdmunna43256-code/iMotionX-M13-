@@ -1,0 +1,130 @@
+package com.ahad.ai
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+    private val prefs by lazy { getSharedPreferences("ahad_ai", MODE_PRIVATE) }
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var messages: LinearLayout
+    private lateinit var input: EditText
+    private lateinit var status: TextView
+    private val history = JSONArray()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(8, 13, 27)
+        window.navigationBarColor = Color.rgb(8, 13, 27)
+        buildUi()
+        addMessage("AHAD AI", "আসসালামু আলাইকুম! আমি AHAD AI। অনলাইন AI চালাতে Settings-এ নিজের AI provider-এর API endpoint ও key যোগ করতে হবে। গ্যালারি/ছবি/ভিডিও/অডিও পড়ার কোনো permission এই অ্যাপে নেই।", false)
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 22, 18, 12); setBackgroundColor(Color.rgb(8, 13, 27)) }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
+        header.addView(TextView(this).apply { text = "AHAD AI"; textSize = 26f; setTextColor(Color.WHITE); setTypeface(null, 1) }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(Button(this).apply { text = "Settings"; isAllCaps = false; setOnClickListener { showSettings() } })
+        root.addView(header)
+        status = TextView(this).apply { text = "শুধু টেক্সট • অনলাইন সংযোগ সেটআপ বাকি"; textSize = 12f; setTextColor(0xFF9BA9C7.toInt()); setPadding(0, 6, 0, 12) }
+        root.addView(status)
+        val scroll = ScrollView(this)
+        messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 8, 0, 8) }
+        scroll.addView(messages)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        input = EditText(this).apply { hint = "বাংলায় লিখে পাঠাও..."; setTextColor(Color.WHITE); setHintTextColor(0xFF9BA9C7.toInt()); setBackgroundColor(0xFF1B2740.toInt()); setPadding(14, 10, 14, 10) }
+        row.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(Button(this).apply { text = "Send"; isAllCaps = false; setOnClickListener { sendMessage() } })
+        root.addView(row)
+        val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        shortcuts.addView(Button(this).apply { text = "অ্যাপ খুলুন"; isAllCaps = false; setOnClickListener { showApps() } })
+        shortcuts.addView(Button(this).apply { text = "ফোন সেটিংস"; isAllCaps = false; setOnClickListener { showPhoneSettings() } })
+        root.addView(shortcuts)
+        setContentView(root)
+    }
+
+    private fun addMessage(who: String, body: String, user: Boolean) {
+        val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(14, 10, 14, 10); setBackgroundColor(if (user) 0xFF234B72.toInt() else 0xFF18243A.toInt()) }
+        card.addView(TextView(this).apply { text = who; textSize = 12f; setTextColor(0xFF9FC7FF.toInt()); setTypeface(null, 1) })
+        card.addView(TextView(this).apply { text = body; textSize = 16f; setTextColor(Color.WHITE); setPadding(0, 5, 0, 0) })
+        val lp = LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = 10
+        messages.addView(card, lp)
+    }
+
+    private fun sendMessage() {
+        val text = input.text.toString().trim()
+        if (text.isEmpty()) return
+        input.setText("")
+        addMessage("তুমি", text, true)
+        history.put(JSONObject().put("role", "user").put("content", text))
+        val endpoint = prefs.getString("endpoint", "") ?: ""
+        val key = prefs.getString("key", "") ?: ""
+        val model = prefs.getString("model", "") ?: ""
+        if (endpoint.isBlank() || key.isBlank() || model.isBlank()) {
+            addMessage("AHAD AI", "অনলাইন AI এখনো সংযুক্ত নয়। Settings-এ AI provider-এর API endpoint, model ও API key দিতে হবে।", false); return
+        }
+        status.text = "AI উত্তর তৈরি করছে..."
+        worker.execute {
+            try {
+                val combined = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt()))
+                for (i in 0 until history.length()) combined.put(history.getJSONObject(i))
+                val payload = JSONObject().put("model", model).put("messages", combined)
+                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 20000; readTimeout = 45000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer $key")
+                }
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val response = stream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                if (code !in 200..299) throw IllegalStateException("API error $code: ${response.take(300)}")
+                val answer = JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: "সার্ভার থেকে উত্তর পাওয়া যায়নি।"
+                history.put(JSONObject().put("role", "assistant").put("content", answer))
+                runOnUiThread { addMessage("AHAD AI", answer, false); status.text = "অনলাইন সংযুক্ত" }
+            } catch (e: Exception) {
+                runOnUiThread { addMessage("AHAD AI", "সংযোগে সমস্যা হয়েছে: ${e.message ?: "অজানা সমস্যা"}", false); status.text = "সংযোগ ব্যর্থ" }
+            }
+        }
+    }
+
+    private fun systemPrompt() = "তুমি AHAD AI, ব্যবহারকারীর বাংলা ব্যক্তিগত সহকারী। নিরাপদ কাজে ধাপে ধাপে সাহায্য করো। ফোনের কোনো কাজ বাস্তবে করতে না পারলে তা স্পষ্ট বলো; কাজ সম্পন্ন হয়েছে বলে মিথ্যা বলবে না। গ্যালারি, ছবি, ভিডিও ও অডিও ফাইল কখনো খুঁজবে, খুলবে, পড়বে, শুনবে বা বিশ্লেষণ করবে না। সংবেদনশীল/বাহ্যিক কাজের আগে ব্যবহারকারীর অনুমতি চাইবে।"
+
+    private fun showSettings() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 8, 22, 0) }
+        fun field(hint: String, value: String, secret: Boolean = false) = EditText(this).apply { this.hint = hint; setSingleLine(true); setText(value); if (secret) inputType = 129 }
+        val endpoint = field("API endpoint (.../chat/completions)", prefs.getString("endpoint", "") ?: "")
+        val model = field("Model name", prefs.getString("model", "") ?: "")
+        val key = field("API key", prefs.getString("key", "") ?: "", true)
+        box.addView(endpoint); box.addView(model); box.addView(key)
+        AlertDialog.Builder(this).setTitle("Online AI setup").setMessage("API key ব্যক্তিগত গোপন তথ্য। নিরাপদ provider ছাড়া কারও সঙ্গে শেয়ার করবে না।").setView(box)
+            .setPositiveButton("Save") { _, _ -> prefs.edit().putString("endpoint", endpoint.text.toString().trim()).putString("model", model.text.toString().trim()).putString("key", key.text.toString().trim()).apply(); status.text = "সেটিংস সংরক্ষিত" }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showApps() {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(intent, 0).filter { it.activityInfo.packageName != packageName }.sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        val labels = apps.map { it.loadLabel(packageManager).toString() }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("কোন অ্যাপ খুলবে?").setItems(labels) { _, i -> packageManager.getLaunchIntentForPackage(apps[i].activityInfo.packageName)?.let { startActivity(it) } }.setNegativeButton("বন্ধ", null).show()
+    }
+
+    private fun showPhoneSettings() {
+        val labels = arrayOf("Wi-Fi / Internet", "Bluetooth", "Display", "Sound", "Battery")
+        val actions = arrayOf("android.settings.panel.action.INTERNET_CONNECTIVITY", "android.settings.BLUETOOTH_SETTINGS", "android.settings.DISPLAY_SETTINGS", "android.settings.SOUND_SETTINGS", "android.settings.BATTERY_SAVER_SETTINGS")
+        AlertDialog.Builder(this).setTitle("ফোন সেটিংস").setItems(labels) { _, i -> try { startActivity(Intent(actions[i])) } catch (_: Exception) { Toast.makeText(this, "সেটিংস খোলা যায়নি", Toast.LENGTH_SHORT).show() } }.setNegativeButton("বন্ধ", null).show()
+    }
+
+    override fun onDestroy() { worker.shutdownNow(); super.onDestroy() }
+}
