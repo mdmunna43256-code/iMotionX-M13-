@@ -6,6 +6,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import android.content.DialogInterface
+import android.net.Uri
 import android.view.View
 import android.view.animation.AlphaAnimation
 import android.graphics.drawable.GradientDrawable
@@ -81,6 +82,7 @@ class MainActivity : Activity() {
         row.addView(Button(this).apply { text = "Send"; isAllCaps = false; setOnClickListener { sendMessage() } })
         root.addView(row)
         val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        shortcuts.addView(Button(this).apply { text = "পাশে AI চালু"; isAllCaps = false; setOnClickListener { enableFloatingAssistant() } })
         shortcuts.addView(Button(this).apply { text = "অ্যাপ খুলুন"; isAllCaps = false; setOnClickListener { showApps() } })
         shortcuts.addView(Button(this).apply { text = "ফোন সেটিংস"; isAllCaps = false; setOnClickListener { showPhoneSettings() } })
         root.addView(shortcuts)
@@ -200,10 +202,49 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 703) { if (Settings.canDrawOverlays(this)) requestMicrophoneForAssistant(); else Toast.makeText(this, "ভাসমান AI চালাতে স্ক্রিনের ওপর দেখানোর অনুমতি দরকার।", Toast.LENGTH_LONG).show(); return }
         if (requestCode == 702) { handleDeviceCredentialResult(requestCode, resultCode); return }
         if (requestCode == 701 && resultCode == RESULT_OK) {
             val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) { input.setText(spoken); sendMessage() }
+        }
+    }
+
+    private fun enableFloatingAssistant() {
+        if (!Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this).setTitle("ভাসমান AI অনুমতি")
+                .setMessage("হোম স্ক্রিন ও অন্য অ্যাপের পাশে AHAD AI বুদবুদ দেখাতে 'Display over other apps' অনুমতি চালু করতে হবে।")
+                .setPositiveButton("সেটিংস খুলুন") { _, _ ->
+                    startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 703)
+                }.setNegativeButton("এখন নয়", null).show()
+            return
+        }
+        requestMicrophoneForAssistant()
+    }
+
+    private fun requestMicrophoneForAssistant() {
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 704)
+            return
+        }
+        startAssistantService()
+    }
+
+    private fun startAssistantService() {
+        try {
+            val intent = Intent(this, FloatingAssistantService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+            Toast.makeText(this, "AHAD AI এখন স্ক্রিনের পাশে থাকবে। বুদবুদে চাপ দিয়ে কথা বলো।", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "ভাসমান AI চালু হয়নি: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 704) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) startAssistantService()
+            else Toast.makeText(this, "ভয়েস সহকারীর জন্য Microphone অনুমতি প্রয়োজন। অনুমতি না দিলে শুধু ভাসমান আইকন চলবে না।", Toast.LENGTH_LONG).show()
         }
     }
 
