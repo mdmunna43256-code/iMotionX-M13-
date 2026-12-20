@@ -6,6 +6,9 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.net.Uri
 import android.view.Gravity
 import android.widget.*
@@ -22,11 +25,13 @@ class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var status: TextView
     private val history = JSONArray()
+    private var speaker: TextToSpeech? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(8, 13, 27)
         window.navigationBarColor = Color.rgb(8, 13, 27)
+        speaker = TextToSpeech(this) { result -> if (result == TextToSpeech.SUCCESS) speaker?.language = Locale("bn", "BD") }
         buildUi()
         addMessage("AHAD AI", "আসসালামু আলাইকুম! আমি AHAD AI। অনলাইন AI চালাতে Settings-এ নিজের AI provider-এর API endpoint ও key যোগ করতে হবে। গ্যালারি/ছবি/ভিডিও/অডিও পড়ার কোনো permission এই অ্যাপে নেই।", false)
     }
@@ -52,6 +57,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         input = EditText(this).apply { hint = "বাংলায় লিখে পাঠাও..."; setTextColor(Color.WHITE); setHintTextColor(0xFF9BA9C7.toInt()); setBackgroundColor(0xFF1B2740.toInt()); setPadding(14, 10, 14, 10) }
         row.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(Button(this).apply { text = "🎙"; isAllCaps = false; setOnClickListener { startVoiceInput() } })
         row.addView(Button(this).apply { text = "Send"; isAllCaps = false; setOnClickListener { sendMessage() } })
         root.addView(row)
         val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -88,7 +94,7 @@ class MainActivity : Activity() {
             try {
                 val answer = requestAnswer(endpoint, key, model)
                 history.put(JSONObject().put("role", "assistant").put("content", answer))
-                runOnUiThread { addMessage("AHAD AI", answer, false); status.text = "অনলাইন সংযুক্ত" }
+                runOnUiThread { addMessage("AHAD AI", answer, false); status.text = "অনলাইন সংযুক্ত"; speaker?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "ahad-answer") }
             } catch (e: Exception) {
                 runOnUiThread {
                     addMessage("AHAD AI", e.message ?: "সার্ভারে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করো।", false)
@@ -152,6 +158,28 @@ class MainActivity : Activity() {
 
     private fun systemPrompt() = "তুমি AHAD AI, ব্যবহারকারীর বাংলা ব্যক্তিগত সহকারী। নিরাপদ কাজে ধাপে ধাপে সাহায্য করো। ফোনের কোনো কাজ বাস্তবে করতে না পারলে তা স্পষ্ট বলো; কাজ সম্পন্ন হয়েছে বলে মিথ্যা বলবে না। গ্যালারি, ছবি, ভিডিও ও অডিও ফাইল কখনো খুঁজবে, খুলবে, পড়বে, শুনবে বা বিশ্লেষণ করবে না। সংবেদনশীল/বাহ্যিক কাজের আগে ব্যবহারকারীর অনুমতি চাইবে।"
 
+    private fun startVoiceInput() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "AHAD AI-কে বলো")
+            }
+            startActivityForResult(intent, 701)
+        } catch (_: Exception) {
+            Toast.makeText(this, "এই ফোনে বাংলা ভয়েস ইনপুট সেবা পাওয়া যাচ্ছে না।", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated by Android; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 701 && resultCode == RESULT_OK) {
+            val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) { input.setText(spoken); sendMessage() }
+        }
+    }
+
     private fun showSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 8, 22, 0) }
         fun field(hint: String, value: String, secret: Boolean = false) = EditText(this).apply { this.hint = hint; setSingleLine(true); setText(value); if (secret) inputType = 129 }
@@ -192,5 +220,5 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("ফোন সেটিংস").setItems(labels) { _, i -> try { startActivity(Intent(actions[i])) } catch (_: Exception) { Toast.makeText(this, "সেটিংস খোলা যায়নি", Toast.LENGTH_SHORT).show() } }.setNegativeButton("বন্ধ", null).show()
     }
 
-    override fun onDestroy() { worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { worker.shutdownNow(); speaker?.stop(); speaker?.shutdown(); speaker = null; super.onDestroy() }
 }
