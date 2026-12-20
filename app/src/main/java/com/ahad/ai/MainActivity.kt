@@ -64,7 +64,6 @@ class MainActivity : Activity() {
         shortcuts.addView(Button(this).apply { text = "অ্যাপ খুলুন"; isAllCaps = false; setOnClickListener { showApps() } })
         shortcuts.addView(Button(this).apply { text = "ফোন সেটিংস"; isAllCaps = false; setOnClickListener { showPhoneSettings() } })
         shortcuts.addView(Button(this).apply { text = "পাশে রাখো"; isAllCaps = false; setOnClickListener { enableFloatingAssistant() } })
-        shortcuts.addView(Button(this).apply { text = "অ্যাক্সেস"; isAllCaps = false; setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } })
         root.addView(shortcuts)
         setContentView(root)
     }
@@ -80,7 +79,6 @@ class MainActivity : Activity() {
     private fun sendMessage() {
         val text = input.text.toString().trim()
         if (text.isEmpty()) return
-        if (handleQuickCommand(text)) { input.setText(""); return }
         input.setText("")
         addMessage("তুমি", text, true)
         history.put(JSONObject().put("role", "user").put("content", text))
@@ -157,47 +155,7 @@ class MainActivity : Activity() {
         throw IllegalStateException("দুইটি Gemini মডেলেই সাময়িক সমস্যা হচ্ছে। একটু পরে আবার Send করো। ($lastError)")
     }
 
-    private fun handleQuickCommand(command: String): Boolean {
-        val normalized = command.trim().lowercase()
-        val action = when {
-            normalized in listOf("হোমে যাও", "হোম স্ক্রিনে যাও", "home", "go home") -> "home"
-            normalized in listOf("পেছনে যাও", "ব্যাক", "back", "go back") -> "back"
-            normalized in listOf("সাম্প্রতিক অ্যাপ দেখাও", "recent apps", "recents") -> "recents"
-            normalized in listOf("অ্যাপ খুলে দাও", "অ্যাপ খুলো", "open app", "অ্যাপ খুলুন") -> "apps"
-            else -> return false
-        }
-        val description = when(action) {
-            "home" -> "ফোনের হোম স্ক্রিনে যাওয়া"
-            "back" -> "বর্তমান স্ক্রিন থেকে পেছনে যাওয়া"
-            "recents" -> "সাম্প্রতিক অ্যাপ দেখানো"
-            else -> "ইনস্টল করা অ্যাপের তালিকা খোলা"
-        }
-        AlertDialog.Builder(this)
-            .setTitle("AHAD AI — অনুমতি")
-            .setMessage("তুমি কি এখন $description করতে বলছ?")
-            .setPositiveButton("হ্যাঁ, করো") { _, _ ->
-                if (action == "apps") {
-                    showApps()
-                } else if (!AhadAccessibilityService.isEnabled()) {
-                    AlertDialog.Builder(this)
-                        .setTitle("Accessibility চালু করতে হবে")
-                        .setMessage("AHAD AI-এর নিরাপদ নেভিগেশন কাজের জন্য Android Accessibility সেটিংসে AHAD AI চালু করো। এটি স্ক্রিনের লেখা পড়বে না।")
-                        .setPositiveButton("সেটিংস খোলো") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                        .setNegativeButton("বাতিল", null).show()
-                } else {
-                    val ok = when(action) {
-                        "home" -> AhadAccessibilityService.goHome()
-                        "back" -> AhadAccessibilityService.goBack()
-                        else -> AhadAccessibilityService.showRecents()
-                    }
-                    Toast.makeText(this, if (ok) "কাজটি করা হয়েছে" else "এই কাজটি করা যায়নি", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("না", null).show()
-        return true
-    }
-
-    private fun systemPrompt() = "তুমি AHAD AI, ব্যবহারকারীর বাংলা ব্যক্তিগত সহকারী। নিরাপদ কাজে ধাপে ধাপে সাহায্য করো। অ্যাপের বর্তমান সংস্করণে কেবল ব্যবহারকারীর আলাদা নিশ্চিতকরণের পর হোম, ব্যাক, সাম্প্রতিক অ্যাপ নেভিগেশন এবং অ্যাপ তালিকা খোলা যায়; অন্য অ্যাপের ভেতরে বোতাম চাপা বা সব কাজ করা এখনো সমর্থিত নয়। ফোনের কোনো কাজ বাস্তবে করতে না পারলে তা স্পষ্ট বলো; কাজ সম্পন্ন হয়েছে বলে মিথ্যা বলবে না। গ্যালারি, ছবি, ভিডিও ও অডিও ফাইল কখনো খুঁজবে, খুলবে, পড়বে, শুনবে বা বিশ্লেষণ করবে না। সংবেদনশীল/বাহ্যিক কাজের আগে ব্যবহারকারীর অনুমতি চাইবে।"
+    private fun systemPrompt() = "তুমি AHAD AI, ব্যবহারকারীর বাংলা ব্যক্তিগত সহকারী। নিরাপদ কাজে ধাপে ধাপে সাহায্য করো। এই সংস্করণে অ্যাপ তালিকা থেকে অ্যাপ খোলা যায়; অন্য অ্যাপের ভেতরে বোতাম চাপা বা ফোন নেভিগেশন স্বয়ংক্রিয়ভাবে করা সমর্থিত নয়। ফোনের কোনো কাজ বাস্তবে করতে না পারলে তা স্পষ্ট বলো; কাজ সম্পন্ন হয়েছে বলে মিথ্যা বলবে না। গ্যালারি, ছবি, ভিডিও ও অডিও ফাইল কখনো খুঁজবে, খুলবে, পড়বে, শুনবে বা বিশ্লেষণ করবে না। সংবেদনশীল/বাহ্যিক কাজের আগে ব্যবহারকারীর অনুমতি চাইবে।"
 
     private fun startVoiceInput() {
         try {
