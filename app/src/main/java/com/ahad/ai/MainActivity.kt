@@ -110,6 +110,7 @@ class MainActivity : Activity() {
         if (text.isEmpty()) return
         input.setText("")
         addMessage("তুমি", text, true)
+        if (tryLaunchRequestedApp(text)) return
         history.put(JSONObject().put("role", "user").put("content", text))
         val endpoint = prefs.getString("endpoint", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ?: ""
         val key = prefs.getString("key", "") ?: ""
@@ -265,11 +266,68 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
+    private fun launchableApps() = packageManager.queryIntentActivities(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+    ).filter { it.activityInfo.packageName != packageName }
+        .distinctBy { it.activityInfo.packageName }
+        .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+
+    private fun tryLaunchRequestedApp(command: String): Boolean {
+        val normalized = command.lowercase()
+        val asksToOpen = listOf("খুল", "চালু", "open ", "launch ").any { normalized.contains(it) }
+        if (!asksToOpen) return false
+        val match = launchableApps()
+            .map { it to it.loadLabel(packageManager).toString() }
+            .filter { (_, label) -> label.length >= 3 && normalized.contains(label.lowercase()) }
+            .maxByOrNull { it.second.length }
+        if (match == null) {
+            addMessage("AHAD AI", "কোন অ্যাপটি খুলতে হবে বুঝতে পারিনি। নিচের ‘অ্যাপ খুলুন’ বোতাম থেকে বেছে নাও।", false)
+            showApps()
+            return true
+        }
+        val launch = packageManager.getLaunchIntentForPackage(match.first.activityInfo.packageName)
+        if (launch != null) {
+            startActivity(launch)
+            addMessage("AHAD AI", "${match.second} অ্যাপ খুলছি।", false)
+        } else {
+            addMessage("AHAD AI", "এই অ্যাপটি খোলা যাচ্ছে না।", false)
+        }
+        return true
+    }
+
     private fun showApps() {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(intent, 0).filter { it.activityInfo.packageName != packageName }.sortedBy { it.loadLabel(packageManager).toString().lowercase() }
-        val labels = apps.map { it.loadLabel(packageManager).toString() }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("কোন অ্যাপ খুলবে?").setItems(labels) { _, i -> packageManager.getLaunchIntentForPackage(apps[i].activityInfo.packageName)?.let { startActivity(it) } }.setNegativeButton("বন্ধ", null).show()
+        val apps = launchableApps()
+        val labels = apps.map { it.loadLabel(packageManager).toString() }.toMutableList()
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+        val search = EditText(this).apply {
+            hint = "অ্যাপের নাম লিখে খুঁজুন"
+            setSingleLine(true)
+            setPadding(28, 12, 28, 12)
+        }
+        val list = ListView(this).apply {
+            this.adapter = adapter
+            dividerHeight = 1
+            setOnItemClickListener { _, _, position, _ ->
+                val selected = adapter.getItem(position) ?: return@setOnItemClickListener
+                val info = apps.firstOrNull { it.loadLabel(packageManager).toString() == selected }
+                info?.let { packageManager.getLaunchIntentForPackage(it.activityInfo.packageName)?.let(::startActivity) }
+            }
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(search)
+            addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { adapter.filter.filter(s) }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        AlertDialog.Builder(this).setTitle("তোমার ফোনের অ্যাপ").setView(content)
+            .setNegativeButton("বন্ধ", null).show().window?.setLayout(
+                (resources.displayMetrics.widthPixels * 0.88f).toInt(),
+                (resources.displayMetrics.heightPixels * 0.72f).toInt()
+            )
     }
 
     private fun showPhoneSettings() {
