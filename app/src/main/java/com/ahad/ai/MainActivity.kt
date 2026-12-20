@@ -1,6 +1,15 @@
 package com.ahad.ai
 
 import android.app.Activity
+import android.app.KeyguardManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
+import android.os.CancellationSignal
+import android.content.DialogInterface
+import android.view.View
+import android.view.animation.AlphaAnimation
+import android.graphics.drawable.GradientDrawable
+import android.animation.ObjectAnimator
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
@@ -25,6 +34,10 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private val history = JSONArray()
     private var speaker: TextToSpeech? = null
+    private var appReady = false
+    private var needsUnlock = true
+    private var authShowing = false
+    private var logoView: ImageView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,13 +45,21 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(8, 13, 27)
         speaker = TextToSpeech(this) { result -> if (result == TextToSpeech.SUCCESS) speaker?.language = Locale("bn", "BD") }
         buildUi()
+        appReady = true
         addMessage("AHAD AI", "আসসালামু আলাইকুম! আমি AHAD AI। অনলাইন AI চালাতে Settings-এ নিজের AI provider-এর API endpoint ও key যোগ করতে হবে। গ্যালারি/ছবি/ভিডিও/অডিও পড়ার কোনো permission এই অ্যাপে নেই।", false)
     }
 
     private fun buildUi() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 22, 18, 12); setBackgroundColor(Color.rgb(8, 13, 27)) }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, 6) }
-        header.addView(ImageView(this).apply { setImageResource(R.drawable.ahad_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(58, 58))
+        logoView = ImageView(this).apply { setImageResource(R.drawable.ahad_logo); scaleType = ImageView.ScaleType.FIT_CENTER }
+        header.addView(logoView, LinearLayout.LayoutParams(58, 58))
+        ObjectAnimator.ofFloat(logoView, View.ALPHA, 0.78f, 1f).apply {
+            duration = 1500
+            repeatCount = ObjectAnimator.INFINITE
+            repeatMode = ObjectAnimator.REVERSE
+            start()
+        }
         header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(10, 0, 0, 0)
@@ -67,7 +88,15 @@ class MainActivity : Activity() {
     }
 
     private fun addMessage(who: String, body: String, user: Boolean) {
-        val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(14, 10, 14, 10); setBackgroundColor(if (user) 0xFF234B72.toInt() else 0xFF18243A.toInt()) }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14, 10, 14, 10)
+            background = GradientDrawable().apply {
+                setColor(if (user) 0xFF234B72.toInt() else 0xFF18243A.toInt())
+                cornerRadius = 22f
+            }
+            startAnimation(AlphaAnimation(0.15f, 1f).apply { duration = 360 })
+        }
         card.addView(TextView(this).apply { text = who; textSize = 12f; setTextColor(0xFF9FC7FF.toInt()); setTypeface(null, 1) })
         card.addView(TextView(this).apply { text = body; textSize = 16f; setTextColor(Color.WHITE); setPadding(0, 5, 0, 0) })
         val lp = LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = 10
@@ -171,7 +200,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 701 && resultCode == RESULT_OK) {
+        if (requestCode == 702) { handleDeviceCredentialResult(requestCode, resultCode); return }\n        if (requestCode == 701 && resultCode == RESULT_OK) {
             val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) { input.setText(spoken); sendMessage() }
         }
@@ -183,9 +212,14 @@ class MainActivity : Activity() {
         val endpoint = field("API endpoint (.../chat/completions)", prefs.getString("endpoint", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ?: "")
         val model = field("Model name", prefs.getString("model", "gemini-4-hydrogen") ?: "")
         val key = field("API key", prefs.getString("key", "") ?: "", true)
-        box.addView(endpoint); box.addView(model); box.addView(key)
+        val lock = CheckBox(this).apply {
+            text = "Fingerprint / ফোনের PIN দিয়ে অ্যাপ লক"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("app_lock_enabled", true)
+        }
+        box.addView(endpoint); box.addView(model); box.addView(key); box.addView(lock)
         AlertDialog.Builder(this).setTitle("Online AI setup").setMessage("API key ব্যক্তিগত গোপন তথ্য। নিরাপদ provider ছাড়া কারও সঙ্গে শেয়ার করবে না।").setView(box)
-            .setPositiveButton("Save") { _, _ -> prefs.edit().putString("endpoint", endpoint.text.toString().trim()).putString("model", model.text.toString().trim()).putString("key", key.text.toString().trim()).apply(); status.text = "সেটিংস সংরক্ষিত" }
+            .setPositiveButton("Save") { _, _ -> prefs.edit().putString("endpoint", endpoint.text.toString().trim()).putString("model", model.text.toString().trim()).putString("key", key.text.toString().trim()).putBoolean("app_lock_enabled", lock.isChecked).apply(); status.text = "সেটিংস সংরক্ষিত" }
             .setNegativeButton("Cancel", null).show()
     }
 
@@ -200,6 +234,101 @@ class MainActivity : Activity() {
         val labels = arrayOf("Wi-Fi / Internet", "Bluetooth", "Display", "Sound", "Battery")
         val actions = arrayOf("android.settings.panel.action.INTERNET_CONNECTIVITY", "android.settings.BLUETOOTH_SETTINGS", "android.settings.DISPLAY_SETTINGS", "android.settings.SOUND_SETTINGS", "android.settings.BATTERY_SAVER_SETTINGS")
         AlertDialog.Builder(this).setTitle("ফোন সেটিংস").setItems(labels) { _, i -> try { startActivity(Intent(actions[i])) } catch (_: Exception) { Toast.makeText(this, "সেটিংস খোলা যায়নি", Toast.LENGTH_SHORT).show() } }.setNegativeButton("বন্ধ", null).show()
+    }
+
+    private fun authenticateForApp() {
+        if (!appReady || !prefs.getBoolean("app_lock_enabled", true) || !needsUnlock || authShowing) return
+        authShowing = true
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                val builder = BiometricPrompt.Builder(this)
+                    .setTitle("AHAD AI নিরাপত্তা")
+                    .setSubtitle("ফিঙ্গারপ্রিন্ট অথবা ফোনের স্ক্রিন লক দিয়ে খুলুন")
+                    .setDescription("আপনার ব্যক্তিগত AI চ্যাট সুরক্ষিত রাখুন")
+                if (Build.VERSION.SDK_INT >= 29) {
+                    builder.setDeviceCredentialAllowed(true)
+                } else {
+                    builder.setNegativeButton("ফোনের PIN / পাসওয়ার্ড", mainExecutor) { _, _ ->
+                        authShowing = false
+                        openDeviceCredential()
+                    }
+                }
+                val prompt = builder.build()
+                prompt.authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                        authShowing = false
+                        needsUnlock = false
+                        status.text = "নিরাপদে আনলক হয়েছে"
+                    }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                        authShowing = false
+                        if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
+                            errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED) {
+                            showUnlockRetry("AHAD AI লক অবস্থায় আছে। খুলতে আবার চেষ্টা করো।")
+                        } else {
+                            showUnlockRetry("ফিঙ্গারপ্রিন্ট বা ফোনের PIN পাওয়া যায়নি। ফোনে Screen lock ও Fingerprint সেট করে আবার চেষ্টা করো।")
+                        }
+                    }
+                })
+            } catch (_: Exception) {
+                authShowing = false
+                showUnlockRetry("ফোনের নিরাপদ লক চালু নেই। আগে ফোনের Settings থেকে PIN ও Fingerprint সেট করো।")
+            }
+        } else {
+            authShowing = false
+            openDeviceCredential()
+        }
+    }
+
+    private fun openDeviceCredential() {
+        try {
+            val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+            val intent = km.createConfirmDeviceCredentialIntent("AHAD AI", "ফোনের PIN বা পাসওয়ার্ড দিয়ে আনলক করো")
+            if (intent != null) startActivityForResult(intent, 702)
+            else showUnlockRetry("ফোনে Screen lock PIN বা Password সেট করা নেই।")
+        } catch (_: Exception) {
+            showUnlockRetry("এই ফোনে নিরাপদ লক চালু করা যাচ্ছে না।")
+        }
+    }
+
+    private fun showUnlockRetry(message: String) {
+        if (isFinishing) return
+        AlertDialog.Builder(this)
+            .setTitle("AHAD AI লক করা")
+            .setMessage(message)
+            .setCancelable(false)
+            .setPositiveButton("আবার চেষ্টা") { _, _ -> authenticateForApp() }
+            .setNegativeButton("ফোনের নিরাপত্তা সেটিংস") { _, _ ->
+                try { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } catch (_: Exception) {}
+            }
+            .show()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (appReady && prefs.getBoolean("app_lock_enabled", true) && needsUnlock) {
+            window.decorView.post { authenticateForApp() }
+        }
+    }
+
+    override fun onStop() {
+        if (appReady && !isChangingConfigurations && prefs.getBoolean("app_lock_enabled", true)) {
+            needsUnlock = true
+        }
+        super.onStop()
+    }
+
+    @Deprecated("Deprecated by Android; retained for broad device compatibility")
+    private fun handleDeviceCredentialResult(requestCode: Int, resultCode: Int) {
+        if (requestCode == 702) {
+            authShowing = false
+            if (resultCode == RESULT_OK) {
+                needsUnlock = false
+                status.text = "নিরাপদে আনলক হয়েছে"
+            } else {
+                showUnlockRetry("ফোনের PIN সঠিকভাবে দেওয়া হয়নি। আবার চেষ্টা করো।")
+            }
+        }
     }
 
     override fun onDestroy() { worker.shutdownNow(); speaker?.stop(); speaker?.shutdown(); speaker = null; super.onDestroy() }
